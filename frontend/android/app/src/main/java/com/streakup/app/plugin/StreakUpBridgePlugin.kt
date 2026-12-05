@@ -40,14 +40,6 @@ class StreakUpBridgePlugin : Plugin() {
     fun clearAuthToken(call: PluginCall) {
         SecureStorage.clearAuth(context)
         StreakUpWidgetProvider.updateAllWidgets(context)
-        AppIconManager.syncLauncherIcon(context, completedToday > 0)
-        call.resolve()
-    }
-
-    @PluginMethod
-    fun setAppIcon(call: PluginCall) {
-        val completedToday = call.getBoolean("completedToday", false) ?: false
-        AppIconManager.syncLauncherIcon(context, completedToday)
         call.resolve()
     }
 
