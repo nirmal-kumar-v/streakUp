@@ -1,4 +1,5 @@
 import { registerPlugin, Capacitor } from '@capacitor/core';
+import { syncDailyStreakReminderNotification } from './mobileNotifications';
 
 interface StreakUpBridgePlugin {
   syncAuthToken(options: { token: string }): Promise<void>;
@@ -11,6 +12,7 @@ interface StreakUpBridgePlugin {
     userName?: string;
     statusMessage?: string;
   }): Promise<void>;
+  setAppIcon(options: { completedToday: boolean }): Promise<void>;
   triggerWidgetUpdate(): Promise<void>;
   downloadImage(options: { base64Data: string; fileName: string }): Promise<{ success: boolean; uri?: string; path?: string }>;
   shareImage(options: { base64Data: string; title: string; text: string }): Promise<{ success: boolean }>;
@@ -66,8 +68,24 @@ export async function syncStatsToWidget(stats: {
   if (!isNativeApp()) return;
   try {
     await StreakUpBridge.syncWidgetData(stats);
+    syncDailyStreakReminderNotification({
+      completedToday: stats.completedToday,
+      currentStreak: stats.streak,
+    }).catch(() => {});
   } catch (err) {
     console.warn('[NativeBridge] Failed to sync stats to widget:', err);
+  }
+}
+
+/**
+ * Updates the Android home-screen app icon (spiderweb when incomplete, normal when >= 1 completed today).
+ */
+export async function syncAppIcon(completedToday: boolean) {
+  if (!isNativeApp()) return;
+  try {
+    await StreakUpBridge.setAppIcon({ completedToday });
+  } catch (err) {
+    console.warn('[NativeBridge] Failed to sync app icon:', err);
   }
 }
 

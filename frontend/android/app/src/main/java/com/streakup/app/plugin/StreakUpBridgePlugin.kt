@@ -14,6 +14,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import com.streakup.app.AppIconManager
 import com.streakup.app.security.SecureStorage
 import com.streakup.app.widget.StreakUpWidgetProvider
 import com.streakup.app.widget.StreakUpWidgetWorker
@@ -39,6 +40,14 @@ class StreakUpBridgePlugin : Plugin() {
     fun clearAuthToken(call: PluginCall) {
         SecureStorage.clearAuth(context)
         StreakUpWidgetProvider.updateAllWidgets(context)
+        AppIconManager.syncLauncherIcon(context, completedToday > 0)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun setAppIcon(call: PluginCall) {
+        val completedToday = call.getBoolean("completedToday", false) ?: false
+        AppIconManager.syncLauncherIcon(context, completedToday)
         call.resolve()
     }
 
@@ -62,6 +71,14 @@ class StreakUpBridgePlugin : Plugin() {
         )
 
         StreakUpWidgetProvider.updateAllWidgets(context)
+        AppIconManager.syncLauncherIcon(context, completedToday > 0)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun setAppIcon(call: PluginCall) {
+        val completedToday = call.getBoolean("completedToday", false) ?: false
+        AppIconManager.syncLauncherIcon(context, completedToday)
         call.resolve()
     }
 

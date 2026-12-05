@@ -23,6 +23,7 @@ import { apiClient } from './api/client';
 import { useAllDevicesDisableZoom } from './hooks/useAllDevicesDisableZoom';
 import { PublicFeedbackModal } from './components/PublicFeedbackModal';
 import { resetAllScrollLocks } from './utils/scrollLock';
+import { initMobileNotifications } from './utils/mobileNotifications';
 
 // Resilient lazy-loader that transparently auto-recovers from Vite/Webpack
 // dynamic chunk load failures without showing crash screens to the user.
@@ -231,6 +232,8 @@ export const AppContent: React.FC = () => {
   // Periodically trigger serverless reminder check while user is active (every 5 minutes)
   React.useEffect(() => {
     if (!isAuthenticated) return;
+
+    initMobileNotifications().catch(() => {});
 
     // Check immediately on load/mount
     apiClient.get('/cron/reminders').catch(() => {});

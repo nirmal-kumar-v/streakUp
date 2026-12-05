@@ -23,6 +23,7 @@ import { extractErrorMessage } from '../utils/error';
 import { getPersistentData, setPersistentData } from '../utils/persistentCache';
 import { calculateOptimisticUserStreak } from '../utils/streak';
 import { triggerStreakCelebration } from './StreakCelebration';
+import { syncAppIcon } from '../utils/nativeWidgetBridge';
 
 interface DuolingoGroupCardProps {
   groupId: string;
@@ -175,6 +176,7 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
         currentStreak: optimisticUserStreak,
         longestStreak: optimisticUserLongest,
       });
+      syncAppIcon(true).catch(() => {});
     }
     triggerStreakCelebration({ newStreak: nextCourseStreakForCelebration });
 
@@ -322,6 +324,7 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
         currentStreak: optimisticUserStreak,
         longestStreak: optimisticUserLongest,
       });
+      syncAppIcon(true).catch(() => {});
     }
     triggerStreakCelebration({ newStreak: Math.max(1, overallStreak + 1) });
 
@@ -433,11 +436,10 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                 return (
                   <div
                     key={course.courseId}
-                    className={`flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-xl border transition-all ${
-                      course.completedToday
+                    className={`flex items-center justify-between gap-3 p-2.5 sm:p-3 rounded-xl border transition-all ${course.completedToday
                         ? 'bg-emerald-500/5 border-emerald-500/20'
                         : 'bg-dark-surface/50 border-dark-border hover:border-zinc-700'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center gap-3 min-w-0 flex-1">
                       {/* Checkbox Tick */}
@@ -446,20 +448,17 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                         onClick={handleCourseCheck(course)}
                         disabled={isProcessing}
                         aria-label={course.completedToday ? `${course.name} completed` : `Mark ${course.name} completed`}
-                        className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${
-                          isProcessing
+                        className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${isProcessing
                             ? 'cursor-not-allowed pointer-events-none'
                             : 'active:scale-90 cursor-pointer'
-                        } ${
-                          course.completedToday
+                          } ${course.completedToday
                             ? 'bg-[#58CC02] border-[#58CC02] text-zinc-950 shadow-sm shadow-[#58CC02]/25'
                             : 'border-zinc-600 hover:border-[#58CC02] hover:bg-[#58CC02]/10 text-transparent'
-                        }`}
+                          }`}
                       >
                         <Check
-                          className={`w-3.5 h-3.5 stroke-[3] transition-transform duration-150 ${
-                            course.completedToday ? 'scale-100' : 'scale-50'
-                          }`}
+                          className={`w-3.5 h-3.5 stroke-[3] transition-transform duration-150 ${course.completedToday ? 'scale-100' : 'scale-50'
+                            }`}
                         />
                       </button>
 
@@ -467,11 +466,10 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-base shrink-0">{course.emoji}</span>
                           <span
-                            className={`text-xs sm:text-sm font-bold truncate ${
-                              course.completedToday
+                            className={`text-xs sm:text-sm font-bold truncate ${course.completedToday
                                 ? 'text-zinc-400 line-through'
                                 : 'text-zinc-100'
-                            }`}
+                              }`}
                           >
                             {course.name}
                           </span>
@@ -490,9 +488,8 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                     {/* Streak Count */}
                     <div className="flex items-center gap-1 shrink-0 font-mono text-xs">
                       <Flame
-                        className={`w-3.5 h-3.5 ${
-                          course.currentStreak > 0 ? 'text-flame-400' : 'text-zinc-600'
-                        }`}
+                        className={`w-3.5 h-3.5 ${course.currentStreak > 0 ? 'text-flame-400' : 'text-zinc-600'
+                          }`}
                       />
                       <span className="font-bold text-zinc-100">{course.currentStreak}</span>
                     </div>

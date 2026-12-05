@@ -19,11 +19,6 @@
             android:exported="true">
 
             <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
-            <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
@@ -31,6 +26,36 @@
             </intent-filter>
 
         </activity>
+
+        <!-- Default Launcher Icon (Normal StreakUp Logo - shown when today's streak is completed) -->
+        <activity-alias
+            android:name=".MainActivityNormal"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Incomplete Streak Launcher Icon (Spiderweb Logo - shown when today's streak is NOT completed) -->
+        <activity-alias
+            android:name=".MainActivitySpiderweb"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_spiderweb"
+            android:roundIcon="@mipmap/ic_launcher_spiderweb_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Home Screen Native Widget Receiver -->
         <receiver
@@ -65,4 +90,6 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 </manifest>

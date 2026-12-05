@@ -1,6 +1,8 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { fetchFriendRequests } from '../api/friends';
 import { fetchNotifications } from '../api/notifications';
+import { Capacitor } from '@capacitor/core';
+import { pushNewInAppNotificationsToMobile } from '../utils/mobileNotifications';
 import { useAuth } from './AuthContext';
 
 export interface BadgeContextType {
@@ -160,7 +162,10 @@ export const BadgeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       const [friendsRes, notifsRes] = await Promise.all([
         fetchFriendRequests().catch(() => null),
-        fetchNotifications({ status: 'unread', limit: 1 }).catch(() => null),
+        fetchNotifications({
+          status: 'unread',
+          limit: Capacitor.isNativePlatform() ? 5 : 1,
+        }).catch(() => null),
       ]);
 
       let nextPending: number | null = null;
@@ -174,6 +179,7 @@ export const BadgeProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (notifsRes && notifsRes.success) {
         nextUnread = typeof notifsRes.unreadCount === 'number' ? notifsRes.unreadCount : 0;
         setUnreadNotificationsCountState(nextUnread);
+        pushNewInAppNotificationsToMobile(notifsRes.notifications).catch(() => {});
 
         if (nextUnread === 0) {
           nextHasNew = false;

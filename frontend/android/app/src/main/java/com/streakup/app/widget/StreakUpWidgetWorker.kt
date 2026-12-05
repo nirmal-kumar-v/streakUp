@@ -10,6 +10,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.streakup.app.AppIconManager
 import com.streakup.app.security.SecureStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -76,6 +77,7 @@ class StreakUpWidgetWorker(
                         )
 
                         StreakUpWidgetProvider.updateAllWidgets(applicationContext)
+                        AppIconManager.syncLauncherIcon(applicationContext, completedToday > 0)
                         Result.success()
                     } else {
                         Log.w(TAG, "API returned success=false: $response")
