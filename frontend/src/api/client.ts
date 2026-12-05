@@ -11,11 +11,69 @@ const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000, // 30s timeout handles Render cold starts gracefully without hanging indefinitely
+  timeout: 45000, // 45s timeout handles serverless/Neon DB cold starts gracefully without premature timeouts
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+/**
+ * Reliable background POST using fetch(..., { keepalive: true }).
+ * Guarantees the browser / mobile WebView will NOT abort the request if the user
+ * ticks a habit and immediately closes the tab, navigates away, or leaves the app.
+ */
+export async function keepalivePost<T = any>(path: string, body?: unknown): Promise<T> {
+  const normalizedPath = path.startsWith('/') ? path : `/${path}`;
+  const url = `${API_BASE_URL}${normalizedPath}`;
+  const isAdminEndpoint = normalizedPath.startsWith('/admin') || normalizedPath.includes('/admin/');
+  const token = isAdminEndpoint
+    ? localStorage.getItem('streakup_admin_token')
+    : localStorage.getItem('streakup_token');
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+
+  const bodyStr = body !== undefined ? JSON.stringify(body) : undefined;
+  const doFetch = () =>
+    fetch(url, {
+      method: 'POST',
+      headers,
+      body: bodyStr,
+      keepalive: true,
+    });
+
+  let res: Response;
+  try {
+    res = await doFetch();
+    if ([502, 503, 504].includes(res.status)) {
+      await new Promise((r) => setTimeout(r, 1200));
+      res = await doFetch();
+    }
+  } catch {
+    // One safe retry for transient network hiccup / cold start
+    await new Promise((r) => setTimeout(r, 1200));
+    res = await doFetch();
+  }
+
+  let data: any = null;
+  try {
+    data = await res.json();
+  } catch {
+    data = null;
+  }
+
+  if (!res.ok) {
+    const err: any = new Error(data?.error || data?.message || `Request failed with status ${res.status}`);
+    err.response = { status: res.status, data };
+    throw err;
+  }
+
+  return data as T;
+}
 
 // Request interceptor: attach token (prioritizes streakup_admin_token for /admin endpoints)
 apiClient.interceptors.request.use((config) => {
@@ -39,18 +97,26 @@ apiClient.interceptors.response.use(
   async (error: AxiosError) => {
     const config = error.config as (InternalAxiosRequestConfig & { _retry?: boolean }) | undefined;
 
-    // Render free-tier cold start resilience:
-    // If an idempotent GET request fails with 502/503/504 (bad gateway while container starts)
-    // or timeout, retry once after a 1.5s delay. Never retry POST/PUT/DELETE.
+    // Serverless / cold-start resilience:
+    // Retry once on transient 502/503/504 or timeout for idempotent GETs and idempotent completion/uncompletion POSTs.
+    const method = config?.method?.toUpperCase();
+    const url = config?.url || '';
+    const isIdempotentActionPost =
+      method === 'POST' &&
+      (url.endsWith('/complete') ||
+        url.endsWith('/uncomplete') ||
+        url.endsWith('/complete-all') ||
+        url.endsWith('/uncomplete-all'));
+
     if (
       config &&
-      config.method?.toUpperCase() === 'GET' &&
+      (method === 'GET' || isIdempotentActionPost) &&
       !config._retry &&
       (error.code === 'ECONNABORTED' ||
         (error.response?.status && [502, 503, 504].includes(error.response.status)))
     ) {
       config._retry = true;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await new Promise((resolve) => setTimeout(resolve, 1200));
       return apiClient(config);
     }
 

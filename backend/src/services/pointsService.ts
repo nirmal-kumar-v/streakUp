@@ -61,7 +61,7 @@ export async function awardCompletionPoints(
   }
 
   // Insert ledger entry and recompute user's total points atomically
-  await prisma.$transaction(async (tx: any) => {
+  const newTotalPoints = await prisma.$transaction(async (tx: any) => {
     // If a MISSED_SCHEDULED penalty was previously recorded for this date & task, remove it
     await tx.pointLedger.deleteMany({
       where: {
@@ -102,14 +102,11 @@ export async function awardCompletionPoints(
       where: { id: userId },
       data: { points: totalPoints }
     });
-  });
 
-  const updatedUser = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { points: true }
-  });
+    return totalPoints;
+  }, { timeout: 20000, maxWait: 10000 });
 
-  return { pointsAwarded: 5, newTotalPoints: updatedUser?.points || 0 };
+  return { pointsAwarded: 5, newTotalPoints };
 }
 
 /**
@@ -248,7 +245,7 @@ export async function reconcileMissedPointsForUser(
         where: { id: userId },
         data: { points: totalPoints }
       });
-    });
+    }, { timeout: 25000, maxWait: 10000 });
   }
 
   const updatedUser = await prisma.user.findUnique({

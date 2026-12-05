@@ -10,7 +10,6 @@ import {
   Repeat,
   Flame,
   RotateCcw,
-  Loader2,
 } from 'lucide-react';
 import { isLinkedInName } from '../utils/linkedin';
 
@@ -99,7 +98,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
               aria-label={task.completedToday ? 'Mark incomplete' : 'Mark complete'}
               className={`flex-shrink-0 w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${
                 isProcessing || isActionLockedRef.current
-                  ? 'opacity-60 cursor-not-allowed pointer-events-none'
+                  ? 'cursor-not-allowed pointer-events-none'
                   : 'active:scale-90'
               } ${
                 task.completedToday
@@ -107,11 +106,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({
                   : 'border-zinc-600 hover:border-emerald-400 hover:bg-emerald-500/10 text-transparent'
               }`}
             >
-              {isProcessing || isActionLockedRef.current ? (
-                <Loader2 className="w-4 h-4 text-zinc-300 animate-spin" />
-              ) : (
-                <Check className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${task.completedToday ? 'scale-100' : 'scale-50'}`} />
-              )}
+              <Check className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${task.completedToday ? 'scale-100' : 'scale-50'}`} />
             </button>
           ) : isArchived ? (
             <div

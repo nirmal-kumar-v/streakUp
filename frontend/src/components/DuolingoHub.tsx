@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { extractErrorMessage } from '../utils/error';
 import { getPersistentData, setPersistentData } from '../utils/persistentCache';
+import { calculateOptimisticUserStreak } from '../utils/streak';
 
 interface DuolingoHubProps {
   groupId: string;
@@ -41,7 +42,7 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
   groupName,
   onRefreshGroup,
 }) => {
-  const { user } = useAuth();
+  const { user, updateUser } = useAuth();
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -259,6 +260,16 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
     if (inFlightRef.current.has(courseId)) return;
     inFlightRef.current.add(courseId);
 
+    const prevUserStreak = user?.currentStreak || 0;
+    const prevUserLongest = user?.longestStreak || 0;
+    const cachedDash = getPersistentData<any>('streakup_dashboard_summary_cache');
+    const otherDashDone = Boolean(
+      cachedDash?.todayTasks?.some((t: any) => !t.title?.toLowerCase().includes('duolingo') && t.completedToday)
+    );
+    const alreadyDoneToday = completedTodayCount > 0 || otherDashDone;
+    const optimisticUserStreak = calculateOptimisticUserStreak(prevUserStreak, alreadyDoneToday, user?.createdAt);
+    const optimisticUserLongest = Math.max(prevUserLongest, optimisticUserStreak);
+
     // Optimistic update
     setCourses((prev) =>
       prev.map((c) => {
@@ -276,6 +287,9 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
         return c;
       })
     );
+    if (!alreadyDoneToday) {
+      updateUser({ currentStreak: optimisticUserStreak, longestStreak: optimisticUserLongest });
+    }
 
     try {
       const res = await completeDuolingoCourse(groupId, courseId, note);
@@ -283,6 +297,15 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
         setCourses((prev) =>
           prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c))
         );
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toast.success(`${res.course.name} streak blazed! 🔥`);
         if (selectedLeaderboardCourseId === courseId) {
           loadLeaderboard(courseId);
@@ -291,6 +314,7 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
       onRefreshGroup?.();
     } catch (err: any) {
       // Revert
+      updateUser({ currentStreak: prevUserStreak, longestStreak: prevUserLongest });
       loadCourses();
       toast.error(extractErrorMessage(err, 'Failed to complete course.'));
     } finally {
@@ -326,6 +350,15 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
         setCourses((prev) =>
           prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c))
         );
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toast.info(`${res.course.name} completion undone.`);
         if (selectedLeaderboardCourseId === courseId) {
           loadLeaderboard(courseId);
@@ -353,6 +386,16 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
 
   // Perform Complete All API call
   const performCompleteAll = async (note?: string) => {
+    const prevUserStreak = user?.currentStreak || 0;
+    const prevUserLongest = user?.longestStreak || 0;
+    const cachedDash = getPersistentData<any>('streakup_dashboard_summary_cache');
+    const otherDashDone = Boolean(
+      cachedDash?.todayTasks?.some((t: any) => !t.title?.toLowerCase().includes('duolingo') && t.completedToday)
+    );
+    const alreadyDoneToday = completedTodayCount > 0 || otherDashDone;
+    const optimisticUserStreak = calculateOptimisticUserStreak(prevUserStreak, alreadyDoneToday, user?.createdAt);
+    const optimisticUserLongest = Math.max(prevUserLongest, optimisticUserStreak);
+
     // Optimistic update
     setCourses((prev) =>
       prev.map((c) => {
@@ -370,10 +413,22 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
         return c;
       })
     );
+    if (!alreadyDoneToday) {
+      updateUser({ currentStreak: optimisticUserStreak, longestStreak: optimisticUserLongest });
+    }
 
     try {
       const res = await completeAllDuolingoCourses(groupId, note);
       if (res.success) {
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toast.success(`All ${committedCourses.length} Duolingo courses completed! 🎉`);
         loadCourses();
         if (selectedLeaderboardCourseId) {
@@ -382,6 +437,7 @@ export const DuolingoHub: React.FC<DuolingoHubProps> = ({
       }
       onRefreshGroup?.();
     } catch (err: any) {
+      updateUser({ currentStreak: prevUserStreak, longestStreak: prevUserLongest });
       loadCourses();
       toast.error(extractErrorMessage(err, 'Failed to complete all courses.'));
     }

@@ -8,6 +8,7 @@ import {
   DuolingoCourseItem,
 } from '../api/groups';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
 import {
   Flame,
   Check,
@@ -20,6 +21,8 @@ import {
 } from 'lucide-react';
 import { extractErrorMessage } from '../utils/error';
 import { getPersistentData, setPersistentData } from '../utils/persistentCache';
+import { calculateOptimisticUserStreak } from '../utils/streak';
+import { triggerStreakCelebration } from './StreakCelebration';
 
 interface DuolingoGroupCardProps {
   groupId: string;
@@ -33,6 +36,7 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
   onRefreshDashboard,
 }) => {
   const navigate = useNavigate();
+  const { user, updateUser } = useAuth();
   const toast = useToast();
   const toastRef = useRef(toast);
   toastRef.current = toast;
@@ -133,11 +137,24 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
     if (inFlightRef.current.has(courseId)) return;
     inFlightRef.current.add(courseId);
 
-    // Optimistic state
-    setCourses((prev) =>
-      prev.map((c) => {
+    const prevUserStreak = user?.currentStreak || 0;
+    const prevUserLongest = user?.longestStreak || 0;
+    const cachedDash = getPersistentData<any>('streakup_dashboard_summary_cache');
+    const otherDashDone = Boolean(
+      cachedDash?.todayTasks?.some((t: any) => !t.title?.toLowerCase().includes('duolingo') && t.completedToday)
+    );
+    const alreadyCompletedToday = completedTodayCount > 0 || otherDashDone;
+    const optimisticUserStreak = calculateOptimisticUserStreak(prevUserStreak, alreadyCompletedToday, user?.createdAt);
+    const optimisticUserLongest = Math.max(prevUserLongest, optimisticUserStreak);
+
+    let nextCourseStreakForCelebration = 1;
+
+    // Optimistic state (0ms instant UI update)
+    setCourses((prev) => {
+      const updated = prev.map((c) => {
         if (c.courseId === courseId) {
           const nextStreak = (c.currentStreak || 0) + 1;
+          nextCourseStreakForCelebration = nextStreak;
           return {
             ...c,
             completedToday: true,
@@ -148,19 +165,41 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
           };
         }
         return c;
-      })
-    );
+      });
+      setPersistentData(coursesCacheKey, updated);
+      return updated;
+    });
+
+    if (!alreadyCompletedToday) {
+      updateUser({
+        currentStreak: optimisticUserStreak,
+        longestStreak: optimisticUserLongest,
+      });
+    }
+    triggerStreakCelebration({ newStreak: nextCourseStreakForCelebration });
 
     try {
       const res = await completeDuolingoCourse(groupId, courseId, note);
       if (res.success && res.course) {
-        setCourses((prev) =>
-          prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c))
-        );
+        setCourses((prev) => {
+          const synced = prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c));
+          setPersistentData(coursesCacheKey, synced);
+          return synced;
+        });
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toastRef.current.success(`${res.course.name} streak blazed! 🔥`);
       }
       onRefreshDashboard?.();
     } catch (err: any) {
+      updateUser({ currentStreak: prevUserStreak, longestStreak: prevUserLongest });
       loadCourses();
       toastRef.current.error(extractErrorMessage(err, 'Failed to complete course.'));
     } finally {
@@ -172,9 +211,19 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
     if (inFlightRef.current.has(courseId)) return;
     inFlightRef.current.add(courseId);
 
-    // Optimistic state
-    setCourses((prev) =>
-      prev.map((c) => {
+    const prevUserStreak = user?.currentStreak || 0;
+    const prevUserLongest = user?.longestStreak || 0;
+    const cachedDash = getPersistentData<any>('streakup_dashboard_summary_cache');
+    const otherDashDone = Boolean(
+      cachedDash?.todayTasks?.some((t: any) => !t.title?.toLowerCase().includes('duolingo') && t.completedToday)
+    );
+    const remainingOtherCoursesToday = committedCourses.filter(
+      (c) => c.courseId !== courseId && c.completedToday
+    ).length;
+
+    // Optimistic state (0ms instant UI update)
+    setCourses((prev) => {
+      const updated = prev.map((c) => {
         if (c.courseId === courseId) {
           const nextStreak = Math.max(0, (c.currentStreak || 0) - 1);
           return {
@@ -186,19 +235,37 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
           };
         }
         return c;
-      })
-    );
+      });
+      setPersistentData(coursesCacheKey, updated);
+      return updated;
+    });
+
+    if (remainingOtherCoursesToday === 0 && !otherDashDone) {
+      updateUser({ currentStreak: Math.max(0, prevUserStreak - 1) });
+    }
 
     try {
       const res = await uncompleteDuolingoCourse(groupId, courseId);
       if (res.success && res.course) {
-        setCourses((prev) =>
-          prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c))
-        );
+        setCourses((prev) => {
+          const synced = prev.map((c) => (c.courseId === courseId ? { ...c, ...res.course } : c));
+          setPersistentData(coursesCacheKey, synced);
+          return synced;
+        });
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toastRef.current.info(`${res.course.name} undone.`);
       }
       onRefreshDashboard?.();
     } catch (err: any) {
+      updateUser({ currentStreak: prevUserStreak, longestStreak: prevUserLongest });
       loadCourses();
       toastRef.current.error(extractErrorMessage(err, 'Failed to undo course completion.'));
     } finally {
@@ -220,9 +287,19 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
   };
 
   const performCompleteAll = async (note?: string) => {
+    const prevUserStreak = user?.currentStreak || 0;
+    const prevUserLongest = user?.longestStreak || 0;
+    const cachedDash = getPersistentData<any>('streakup_dashboard_summary_cache');
+    const otherDashDone = Boolean(
+      cachedDash?.todayTasks?.some((t: any) => !t.title?.toLowerCase().includes('duolingo') && t.completedToday)
+    );
+    const alreadyCompletedToday = completedTodayCount > 0 || otherDashDone;
+    const optimisticUserStreak = calculateOptimisticUserStreak(prevUserStreak, alreadyCompletedToday, user?.createdAt);
+    const optimisticUserLongest = Math.max(prevUserLongest, optimisticUserStreak);
+
     // Optimistic update
-    setCourses((prev) =>
-      prev.map((c) => {
+    setCourses((prev) => {
+      const updated = prev.map((c) => {
         if (c.isCommitted && !c.completedToday) {
           const nextStreak = (c.currentStreak || 0) + 1;
           return {
@@ -235,17 +312,37 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
           };
         }
         return c;
-      })
-    );
+      });
+      setPersistentData(coursesCacheKey, updated);
+      return updated;
+    });
+
+    if (!alreadyCompletedToday) {
+      updateUser({
+        currentStreak: optimisticUserStreak,
+        longestStreak: optimisticUserLongest,
+      });
+    }
+    triggerStreakCelebration({ newStreak: Math.max(1, overallStreak + 1) });
 
     try {
       const res = await completeAllDuolingoCourses(groupId, note);
       if (res.success) {
+        if (res.overallStreak || typeof res.totalPoints === 'number') {
+          updateUser({
+            ...(res.overallStreak ? {
+              currentStreak: res.overallStreak.currentStreak,
+              longestStreak: res.overallStreak.longestStreak,
+            } : {}),
+            ...(typeof res.totalPoints === 'number' ? { points: res.totalPoints } : {}),
+          });
+        }
         toastRef.current.success(`All ${committedCourses.length} Duolingo courses completed! 🎉`);
         loadCourses();
       }
       onRefreshDashboard?.();
     } catch (err: any) {
+      updateUser({ currentStreak: prevUserStreak, longestStreak: prevUserLongest });
       loadCourses();
       toastRef.current.error(extractErrorMessage(err, 'Failed to complete all courses.'));
     }
@@ -296,9 +393,6 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                 <span>{overallStreak}d</span>
               </span>
             )}
-            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border bg-[#58CC02]/10 text-[#58CC02] border-[#58CC02]/30">
-              Duolingo Special
-            </span>
             <button
               type="button"
               onClick={() => navigate(`/groups/${groupId}`)}
@@ -354,7 +448,7 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                         aria-label={course.completedToday ? `${course.name} completed` : `Mark ${course.name} completed`}
                         className={`flex-shrink-0 w-7 h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${
                           isProcessing
-                            ? 'opacity-60 cursor-not-allowed pointer-events-none'
+                            ? 'cursor-not-allowed pointer-events-none'
                             : 'active:scale-90 cursor-pointer'
                         } ${
                           course.completedToday
@@ -362,15 +456,11 @@ export const DuolingoGroupCard: React.FC<DuolingoGroupCardProps> = ({
                             : 'border-zinc-600 hover:border-[#58CC02] hover:bg-[#58CC02]/10 text-transparent'
                         }`}
                       >
-                        {isProcessing ? (
-                          <Loader2 className="w-3.5 h-3.5 text-zinc-300 animate-spin" />
-                        ) : (
-                          <Check
-                            className={`w-3.5 h-3.5 stroke-[3] transition-transform duration-150 ${
-                              course.completedToday ? 'scale-100' : 'scale-50'
-                            }`}
-                          />
-                        )}
+                        <Check
+                          className={`w-3.5 h-3.5 stroke-[3] transition-transform duration-150 ${
+                            course.completedToday ? 'scale-100' : 'scale-50'
+                          }`}
+                        />
                       </button>
 
                       <div className="min-w-0">

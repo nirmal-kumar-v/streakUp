@@ -4,11 +4,9 @@ import { Task } from '../api/tasks';
 import {
   Check,
   Flame,
-  Loader2,
   Code2,
   ExternalLink,
 } from 'lucide-react';
-import { getSpecialGroupMeta } from '../utils/specialGroups';
 
 interface SpecialGroupCardProps {
   groupId: string;
@@ -36,7 +34,6 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
   const navigate = useNavigate();
   const isActionLockedRef = useRef(false);
 
-  const meta = getSpecialGroupMeta(platform);
   const isLeetCode = platform === 'LEETCODE';
   const isGFG = platform === 'GEEKSFORGEEKS';
 
@@ -90,11 +87,6 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <span
-            className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${platformBadgeStyle}`}
-          >
-            {meta?.name || 'Special Group'}
-          </span>
           <button
             type="button"
             onClick={() => navigate(`/groups/${groupId}`)}
@@ -126,7 +118,7 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
                 aria-label={dailyTask.completedToday ? 'Daily practice completed' : 'Mark daily practice complete'}
                 className={`flex-shrink-0 w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${
                   isDailyProcessing
-                    ? 'opacity-60 cursor-not-allowed pointer-events-none'
+                    ? 'cursor-not-allowed pointer-events-none'
                     : 'active:scale-90 cursor-pointer'
                 } ${
                   dailyTask.completedToday
@@ -134,15 +126,11 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
                     : 'border-zinc-600 hover:border-emerald-400 hover:bg-emerald-500/10 text-transparent'
                 }`}
               >
-                {isDailyProcessing ? (
-                  <Loader2 className="w-4 h-4 text-zinc-300 animate-spin" />
-                ) : (
-                  <Check
-                    className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${
-                      dailyTask.completedToday ? 'scale-100' : 'scale-50'
-                    }`}
-                  />
-                )}
+                <Check
+                  className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${
+                    dailyTask.completedToday ? 'scale-100' : 'scale-50'
+                  }`}
+                />
               </button>
 
               <div className="min-w-0">
@@ -206,7 +194,7 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
                 aria-label={potdTask.completedToday ? 'POTD completed' : 'Mark POTD complete'}
                 className={`flex-shrink-0 w-8 h-8 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center border transition-all duration-150 ${
                   isPotdProcessing
-                    ? 'opacity-60 cursor-not-allowed pointer-events-none'
+                    ? 'cursor-not-allowed pointer-events-none'
                     : 'active:scale-90 cursor-pointer'
                 } ${
                   potdTask.completedToday
@@ -214,15 +202,11 @@ export const SpecialGroupCard: React.FC<SpecialGroupCardProps> = ({
                     : 'border-zinc-600 hover:border-amber-400 hover:bg-amber-500/10 text-transparent'
                 }`}
               >
-                {isPotdProcessing ? (
-                  <Loader2 className="w-4 h-4 text-zinc-300 animate-spin" />
-                ) : (
-                  <Check
-                    className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${
-                      potdTask.completedToday ? 'scale-100' : 'scale-50'
-                    }`}
-                  />
-                )}
+                <Check
+                  className={`w-4 h-4 stroke-[3] transition-transform duration-150 ${
+                    potdTask.completedToday ? 'scale-100' : 'scale-50'
+                  }`}
+                />
               </button>
 
               <div className="min-w-0">

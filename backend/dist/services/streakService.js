@@ -88,30 +88,31 @@ function calculateStreaks(completionDates, timezone = timezoneService_1.DEFAULT_
  * Recalculates and updates overall streaks and freezes for a given user in the database.
  */
 async function recalculateUserStreaks(prisma, userId, userTimezone, options) {
-    const user = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { timezone: true, overallFreezeCapacity: true, longestStreak: true, currentStreak: true, updatedAt: true, overallFreezeBalance: true, overallFreezeRechargeDays: true }
-    });
+    // Fetch user profile, unique completion dates, and overall freeze logs in parallel
+    // Exclude admin task-only adjustments that were applied with applyToOverall = false
+    const [user, completions, freezeLogs] = await Promise.all([
+        prisma.user.findUnique({
+            where: { id: userId },
+            select: { timezone: true, overallFreezeCapacity: true, longestStreak: true, currentStreak: true, updatedAt: true, overallFreezeBalance: true, overallFreezeRechargeDays: true }
+        }),
+        prisma.taskCompletion.findMany({
+            where: {
+                userId,
+                NOT: {
+                    studyNote: { startsWith: '[ADMIN_TASK_ONLY]' }
+                }
+            },
+            select: { completionDate: true },
+            distinct: ['completionDate']
+        }),
+        prisma.freezeLog.findMany({
+            where: { userId, scope: 'OVERALL' },
+            select: { protectedDate: true }
+        })
+    ]);
     const tz = userTimezone || user?.timezone || timezoneService_1.DEFAULT_TIMEZONE;
     const maxCapacity = user?.overallFreezeCapacity || 1;
-    // Fetch all unique completion dates for this user across all tasks
-    // Exclude admin task-only adjustments that were applied with applyToOverall = false
-    const completions = await prisma.taskCompletion.findMany({
-        where: {
-            userId,
-            NOT: {
-                studyNote: { startsWith: '[ADMIN_TASK_ONLY]' }
-            }
-        },
-        select: { completionDate: true },
-        distinct: ['completionDate']
-    });
     const completionDates = completions.map((c) => c.completionDate);
-    // Fetch existing overall freeze logs
-    const freezeLogs = await prisma.freezeLog.findMany({
-        where: { userId, scope: 'OVERALL' },
-        select: { protectedDate: true }
-    });
     const protectedDates = freezeLogs.map((l) => l.protectedDate);
     // Calculate overall streak and freezes with approved capacity
     const freezeResult = (0, freezeService_1.calculateStreakAndFreezes)(completionDates, protectedDates, tz, undefined, undefined, maxCapacity);
@@ -177,10 +178,23 @@ async function recalculateUserStreaks(prisma, userId, userTimezone, options) {
  * Recalculates and updates independent streaks and freezes for a specific task.
  */
 async function recalculateTaskStreaks(prisma, taskId, userId, userTimezone, options) {
-    const task = await prisma.task.findUnique({
-        where: { id: taskId },
-        select: { id: true, recurrence: true, scheduledDays: true, freezeCapacity: true, longestStreak: true, currentStreak: true, updatedAt: true, freezeBalance: true, freezeRechargeDays: true }
-    });
+    const [task, completions, freezeLogs, fallbackUser] = await Promise.all([
+        prisma.task.findUnique({
+            where: { id: taskId },
+            select: { id: true, recurrence: true, scheduledDays: true, freezeCapacity: true, longestStreak: true, currentStreak: true, updatedAt: true, freezeBalance: true, freezeRechargeDays: true }
+        }),
+        prisma.taskCompletion.findMany({
+            where: { taskId },
+            select: { completionDate: true }
+        }),
+        prisma.freezeLog.findMany({
+            where: { taskId, scope: 'TASK' },
+            select: { protectedDate: true }
+        }),
+        !userTimezone
+            ? prisma.user.findUnique({ where: { id: userId }, select: { timezone: true } })
+            : Promise.resolve(null)
+    ]);
     if (!task || task.recurrence === 'ONE_TIME') {
         return {
             currentStreak: 0,
@@ -196,23 +210,8 @@ async function recalculateTaskStreaks(prisma, taskId, userId, userTimezone, opti
             newlyConsumedDates: []
         };
     }
-    let tz = userTimezone;
-    if (!tz) {
-        const user = await prisma.user.findUnique({
-            where: { id: userId },
-            select: { timezone: true }
-        });
-        tz = user?.timezone || timezoneService_1.DEFAULT_TIMEZONE;
-    }
-    const completions = await prisma.taskCompletion.findMany({
-        where: { taskId },
-        select: { completionDate: true }
-    });
+    const tz = userTimezone || fallbackUser?.timezone || timezoneService_1.DEFAULT_TIMEZONE;
     const completionDates = completions.map((c) => c.completionDate);
-    const freezeLogs = await prisma.freezeLog.findMany({
-        where: { taskId, scope: 'TASK' },
-        select: { protectedDate: true }
-    });
     const protectedDates = freezeLogs.map((l) => l.protectedDate);
     const taskCapacity = task.freezeCapacity || 1;
     const freezeResult = (0, freezeService_1.calculateStreakAndFreezes)(completionDates, protectedDates, tz, undefined, task.scheduledDays || [0, 1, 2, 3, 4, 5, 6], taskCapacity);

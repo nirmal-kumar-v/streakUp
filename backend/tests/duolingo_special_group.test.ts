@@ -21,6 +21,9 @@ import {
   getUserDuolingoCourseLimit,
   setUserDuolingoCourseLimit,
 } from '../src/services/adminConfigService';
+import prisma from '../src/config/prisma';
+import { completeDuolingoCourse, uncompleteDuolingoCourse } from '../src/controllers/duolingoController';
+import { getLocalDateString } from '../src/services/timezoneService';
 
 describe('Duolingo Special Group System', () => {
   const testGroupId = `group-duolingo-test-${Date.now()}`;
@@ -223,5 +226,115 @@ describe('Duolingo Special Group System', () => {
     expect(forceRes.data?.courseId).toBe('klingon');
     expect(forceRes.data?.isCommitted).toBe(true);
   });
+
+  it('12. Completing EVEN ONE Duolingo course out of 2 grants overall streak and preserves it cleanly', async () => {
+    const uniq = Date.now();
+    const user = await prisma.user.create({
+      data: {
+        name: 'Duo Tester',
+        username: `duotester_${uniq}`,
+        normalizedUsername: `duotester_${uniq}`,
+        email: `duotester_${uniq}@test.local`,
+        passwordHash: 'hashed',
+        timezone,
+      },
+    });
+    const group = await prisma.group.create({
+      data: {
+        name: 'Duolingo Test Squad',
+        joinCode: `DUO${uniq}`.slice(0, 12),
+        ownerId: user.id,
+        isSpecialGroup: true,
+        specialPlatform: 'DUOLINGO',
+      },
+    });
+    const parentTask = await prisma.task.create({
+      data: {
+        userId: user.id,
+        groupId: group.id,
+        title: 'Duolingo',
+        isGroupTask: true,
+        recurrence: 'DAILY',
+        scheduledDays: [0, 1, 2, 3, 4, 5, 6],
+        status: 'ACTIVE',
+      },
+    });
+
+    try {
+      await commitToCourse(group.id, user.id, 'spanish', 5, timezone);
+      await commitToCourse(group.id, user.id, 'french', 5, timezone);
+
+      const mockRes = () => {
+        const res: any = { statusCode: 200, body: null };
+        res.status = (code: number) => {
+          res.statusCode = code;
+          return res;
+        };
+        res.json = (data: any) => {
+          res.body = data;
+          return res;
+        };
+        return res;
+      };
+
+      // Step 1: Complete ONLY 1 course (spanish) without study note -> overall streak MUST become 1
+      const res1 = mockRes();
+      await completeDuolingoCourse(
+        { params: { id: group.id, courseId: 'spanish' }, user: { userId: user.id }, body: {} } as any,
+        res1
+      );
+      expect(res1.statusCode).toBe(200);
+      expect(res1.body.overallStreak?.currentStreak).toBe(1);
+
+      const userAfterOne = await prisma.user.findUnique({ where: { id: user.id } });
+      expect(userAfterOne?.currentStreak).toBe(1);
+      expect(userAfterOne?.points).toBe(5);
+
+      // Step 2: Complete 2nd course (french) with study note -> overall streak stays 1 (no double count), note saved on parent
+      const res2 = mockRes();
+      await completeDuolingoCourse(
+        {
+          params: { id: group.id, courseId: 'french' },
+          user: { userId: user.id },
+          body: { studyNote: 'Finished both languages!' },
+        } as any,
+        res2
+      );
+      expect(res2.statusCode).toBe(200);
+      expect(res2.body.overallStreak?.currentStreak).toBe(1);
+
+      const todayStr = getLocalDateString(timezone);
+      const compAfterTwo = await prisma.taskCompletion.findUnique({
+        where: { taskId_completionDate: { taskId: parentTask.id, completionDate: todayStr } },
+      });
+      expect(compAfterTwo?.studyNote).toBe('Finished both languages!');
+
+      // Step 3: Uncomplete french (spanish still done) -> overall streak STILL stays 1
+      const res3 = mockRes();
+      await uncompleteDuolingoCourse(
+        { params: { id: group.id, courseId: 'french' }, user: { userId: user.id }, body: {} } as any,
+        res3
+      );
+      expect(res3.statusCode).toBe(200);
+      expect(res3.body.overallStreak?.currentStreak).toBe(1);
+
+      // Step 4: Uncomplete spanish (0 courses done today) -> overall streak reverts to 0
+      const res4 = mockRes();
+      await uncompleteDuolingoCourse(
+        { params: { id: group.id, courseId: 'spanish' }, user: { userId: user.id }, body: {} } as any,
+        res4
+      );
+      expect(res4.statusCode).toBe(200);
+      expect(res4.body.overallStreak?.currentStreak).toBe(0);
+    } finally {
+      await new Promise((r) => setTimeout(r, 200));
+      await prisma.notification.deleteMany({ where: { userId: user.id } });
+      await prisma.pointLedger.deleteMany({ where: { userId: user.id } });
+      await prisma.taskCompletion.deleteMany({ where: { userId: user.id } });
+      await prisma.task.deleteMany({ where: { userId: user.id } });
+      await prisma.group.deleteMany({ where: { id: group.id } });
+      await prisma.user.deleteMany({ where: { id: user.id } });
+    }
+  }, 120000);
 });
 

@@ -1,4 +1,4 @@
-import apiClient from './client';
+import apiClient, { keepalivePost } from './client';
 
 export type Priority = 'LOW' | 'MEDIUM' | 'HIGH';
 export type Recurrence = 'DAILY' | 'ONE_TIME';
@@ -218,7 +218,7 @@ export async function toggleArchiveTask(id: string) {
 }
 
 export async function completeTask(id: string, studyNote: string) {
-  const res = await apiClient.post<{
+  return keepalivePost<{
     success: boolean;
     completedToday: boolean;
     studyNote: string;
@@ -228,11 +228,10 @@ export async function completeTask(id: string, studyNote: string) {
     pointsAwarded?: number;
     totalPoints?: number;
   }>(`/tasks/${id}/complete`, { studyNote });
-  return res.data;
 }
 
 export async function uncompleteTask(id: string) {
-  const res = await apiClient.post<{
+  return keepalivePost<{
     success: boolean;
     completedToday: boolean;
     taskStreak?: any;
@@ -240,7 +239,6 @@ export async function uncompleteTask(id: string) {
     streak: StreakInfo;
     totalPoints?: number;
   }>(`/tasks/${id}/uncomplete`);
-  return res.data;
 }
 
 export async function updateCompletionNote(id: string, date: string, note: string) {

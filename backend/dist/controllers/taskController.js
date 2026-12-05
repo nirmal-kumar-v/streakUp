@@ -480,49 +480,47 @@ async function completeTask(req, res) {
         if (isLinkedIn) {
             const timezone = task.user?.timezone || 'Asia/Kolkata';
             const todayDateStr = (0, timezoneService_1.getLocalDateString)(timezone);
-            const wasUserAlreadyCompletedToday = (await prisma_1.default.taskCompletion.count({
-                where: { userId, completionDate: todayDateStr }
-            })) > 0;
-            // Complete all currently committed games for that user on the current qualifying date
-            const liResult = task.groupId
-                ? await (0, linkedInGameService_1.completeCommittedGamesForDashboard)(task.groupId, userId, timezone, todayDateStr)
-                : { highestStreak: 0, longestStreak: 0, completedGamesCount: 0, alreadyCompletedCount: 0, totalCommittedCount: 0 };
-            // Update parent task streak in database to match highest streak among committed games
+            const yesterdayDateStr = (0, timezoneService_1.getYesterdayDateString)(timezone);
+            const [todayCompletionCount, liResult, yesterdayCompletionCount, yesterdayFreezeCount,] = await Promise.all([
+                prisma_1.default.taskCompletion.count({ where: { userId, completionDate: todayDateStr } }),
+                task.groupId
+                    ? (0, linkedInGameService_1.completeCommittedGamesForDashboard)(task.groupId, userId, timezone, todayDateStr)
+                    : Promise.resolve({ highestStreak: 0, longestStreak: 0, completedGamesCount: 0, alreadyCompletedCount: 0, totalCommittedCount: 0 }),
+                prisma_1.default.taskCompletion.count({ where: { userId, completionDate: yesterdayDateStr } }),
+                prisma_1.default.freezeLog.count({ where: { userId, scope: 'OVERALL', protectedDate: yesterdayDateStr } }),
+            ]);
+            const wasUserAlreadyCompletedToday = todayCompletionCount > 0;
+            // Update parent task streak and completion record in parallel
             const nextTaskStreak = liResult.totalCommittedCount > 0 ? liResult.highestStreak : 0;
             const nextLongestStreak = Math.max(task.longestStreak || 0, liResult.longestStreak, nextTaskStreak);
-            await prisma_1.default.task.update({
-                where: { id },
-                data: {
-                    currentStreak: nextTaskStreak,
-                    longestStreak: nextLongestStreak,
-                },
-            });
-            // Upsert completion record for the parent task on today's date (no study note requested for LinkedIn dashboard completion)
-            await prisma_1.default.taskCompletion.upsert({
-                where: {
-                    taskId_completionDate: {
-                        taskId: id,
-                        completionDate: todayDateStr,
+            await Promise.all([
+                prisma_1.default.task.update({
+                    where: { id },
+                    data: {
+                        currentStreak: nextTaskStreak,
+                        longestStreak: nextLongestStreak,
                     },
-                },
-                update: {
-                    completedAt: new Date(),
-                    studyNote: null,
-                },
-                create: {
-                    taskId: id,
-                    userId,
-                    completionDate: todayDateStr,
-                    studyNote: null,
-                },
-            });
-            const yesterdayDateStr = (0, timezoneService_1.getYesterdayDateString)(timezone);
-            const wasUserActiveYesterday = (await prisma_1.default.taskCompletion.count({
-                where: { userId, completionDate: yesterdayDateStr }
-            })) > 0 ||
-                (await prisma_1.default.freezeLog.count({
-                    where: { userId, scope: 'OVERALL', protectedDate: yesterdayDateStr }
-                })) > 0;
+                }),
+                prisma_1.default.taskCompletion.upsert({
+                    where: {
+                        taskId_completionDate: {
+                            taskId: id,
+                            completionDate: todayDateStr,
+                        },
+                    },
+                    update: {
+                        completedAt: new Date(),
+                        studyNote: null,
+                    },
+                    create: {
+                        taskId: id,
+                        userId,
+                        completionDate: todayDateStr,
+                        studyNote: null,
+                    },
+                }),
+            ]);
+            const wasUserActiveYesterday = yesterdayCompletionCount > 0 || yesterdayFreezeCount > 0;
             const userUpdatedLocalDate = task.user?.updatedAt ? (0, timezoneService_1.getLocalDateString)(timezone, new Date(task.user.updatedAt)) : null;
             const wasUserRecentlyUpdated = userUpdatedLocalDate === todayDateStr || userUpdatedLocalDate === yesterdayDateStr;
             const canMaintainUserStreak = wasUserActiveYesterday || wasUserAlreadyCompletedToday || wasUserRecentlyUpdated || ((task.user?.overallFreezeBalance || 0) >= 1);
@@ -530,12 +528,11 @@ async function completeTask(req, res) {
                 ? Math.max(1, task.user?.currentStreak || 1)
                 : (canMaintainUserStreak ? ((task.user?.currentStreak || 0) + 1) : 1);
             const targetUserLongest = Math.max(task.user?.longestStreak || 0, targetUserStreak);
-            // Recalculate overall streak accurately based on local calendar dates and freezes
+            // Recalculate overall streak first, then award +5 points cleanly (avoids User row lock contention)
             const overallStreak = await (0, streakService_1.recalculateUserStreaks)(prisma_1.default, userId, timezone, {
                 targetCurrentStreak: targetUserStreak,
                 targetLongestStreak: targetUserLongest,
             });
-            // Award +5 points for completing LinkedIn habit as a whole
             const pointsRes = await (0, pointsService_1.awardCompletionPoints)(prisma_1.default, userId, task.id, todayDateStr, [0, 1, 2, 3, 4, 5, 6], timezone);
             const pointsAwarded = pointsRes.pointsAwarded;
             const newTotalPoints = pointsRes.newTotalPoints;
@@ -592,53 +589,54 @@ async function completeTask(req, res) {
         }
         const timezone = task.user?.timezone || 'Asia/Kolkata';
         const todayDateStr = (0, timezoneService_1.getLocalDateString)(timezone);
-        const wasTaskAlreadyCompletedToday = (await prisma_1.default.taskCompletion.count({
-            where: { taskId: id, completionDate: todayDateStr }
-        })) > 0;
-        const wasUserAlreadyCompletedToday = (await prisma_1.default.taskCompletion.count({
-            where: {
-                userId,
-                completionDate: todayDateStr,
-                NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
-            }
-        })) > 0;
-        // Create or update completion record (upsert to prevent duplicate records on same date)
-        const completion = await prisma_1.default.taskCompletion.upsert({
-            where: {
-                taskId_completionDate: {
-                    taskId: id,
-                    completionDate: todayDateStr
-                }
-            },
-            update: {
-                completedAt: new Date(),
-                studyNote: trimmedNote
-            },
-            create: {
-                taskId: id,
-                userId,
-                completionDate: todayDateStr,
-                studyNote: trimmedNote
-            }
-        });
-        // If one-time task, mark isCompleted = true
-        if (task.recurrence === 'ONE_TIME') {
-            await prisma_1.default.task.update({
-                where: { id },
-                data: { isCompleted: true }
-            });
-        }
         const yesterdayDateStr = (0, timezoneService_1.getYesterdayDateString)(timezone);
-        const wasUserActiveYesterday = (await prisma_1.default.taskCompletion.count({
-            where: {
-                userId,
-                completionDate: yesterdayDateStr,
-                NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
-            }
-        })) > 0 ||
-            (await prisma_1.default.freezeLog.count({
-                where: { userId, scope: 'OVERALL', protectedDate: yesterdayDateStr }
-            })) > 0;
+        const [taskCompletedCountToday, userCompletedCountToday, userCompletedCountYesterday, userFreezeCountYesterday, taskCompletedCountYesterday, taskFreezeCountYesterday,] = await Promise.all([
+            prisma_1.default.taskCompletion.count({ where: { taskId: id, completionDate: todayDateStr } }),
+            prisma_1.default.taskCompletion.count({
+                where: {
+                    userId,
+                    completionDate: todayDateStr,
+                    NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
+                }
+            }),
+            prisma_1.default.taskCompletion.count({
+                where: {
+                    userId,
+                    completionDate: yesterdayDateStr,
+                    NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
+                }
+            }),
+            prisma_1.default.freezeLog.count({ where: { userId, scope: 'OVERALL', protectedDate: yesterdayDateStr } }),
+            prisma_1.default.taskCompletion.count({ where: { taskId: id, completionDate: yesterdayDateStr } }),
+            prisma_1.default.freezeLog.count({ where: { taskId: id, scope: 'TASK', protectedDate: yesterdayDateStr } }),
+        ]);
+        const wasTaskAlreadyCompletedToday = taskCompletedCountToday > 0;
+        const wasUserAlreadyCompletedToday = userCompletedCountToday > 0;
+        // Create or update completion record (upsert to prevent duplicate records on same date)
+        const [completion] = await Promise.all([
+            prisma_1.default.taskCompletion.upsert({
+                where: {
+                    taskId_completionDate: {
+                        taskId: id,
+                        completionDate: todayDateStr
+                    }
+                },
+                update: {
+                    completedAt: new Date(),
+                    studyNote: trimmedNote
+                },
+                create: {
+                    taskId: id,
+                    userId,
+                    completionDate: todayDateStr,
+                    studyNote: trimmedNote
+                }
+            }),
+            task.recurrence === 'ONE_TIME'
+                ? prisma_1.default.task.update({ where: { id }, data: { isCompleted: true } })
+                : Promise.resolve(null),
+        ]);
+        const wasUserActiveYesterday = userCompletedCountYesterday > 0 || userFreezeCountYesterday > 0;
         const userUpdatedLocalDate = task.user?.updatedAt ? (0, timezoneService_1.getLocalDateString)(timezone, new Date(task.user.updatedAt)) : null;
         const wasUserRecentlyUpdated = userUpdatedLocalDate === todayDateStr || userUpdatedLocalDate === yesterdayDateStr;
         const canMaintainUserStreak = wasUserActiveYesterday || wasUserAlreadyCompletedToday || wasUserRecentlyUpdated || ((task.user?.overallFreezeBalance || 0) >= 1);
@@ -646,12 +644,7 @@ async function completeTask(req, res) {
             ? Math.max(1, task.user?.currentStreak || 1)
             : (canMaintainUserStreak ? ((task.user?.currentStreak || 0) + 1) : 1);
         const targetUserLongest = Math.max(task.user?.longestStreak || 0, targetUserStreak);
-        const wasTaskActiveYesterday = (await prisma_1.default.taskCompletion.count({
-            where: { taskId: id, completionDate: yesterdayDateStr }
-        })) > 0 ||
-            (await prisma_1.default.freezeLog.count({
-                where: { taskId: id, scope: 'TASK', protectedDate: yesterdayDateStr }
-            })) > 0;
+        const wasTaskActiveYesterday = taskCompletedCountYesterday > 0 || taskFreezeCountYesterday > 0;
         const taskUpdatedLocalDate = task.updatedAt ? (0, timezoneService_1.getLocalDateString)(timezone, new Date(task.updatedAt)) : null;
         const wasTaskRecentlyUpdated = taskUpdatedLocalDate === todayDateStr || taskUpdatedLocalDate === yesterdayDateStr;
         const yesterdayDayOfWeek = luxon_1.DateTime.fromISO(yesterdayDateStr, { zone: timezone }).weekday % 7;
@@ -662,17 +655,17 @@ async function completeTask(req, res) {
             ? Math.max(1, task.currentStreak || 1)
             : (canMaintainTaskStreak ? ((task.currentStreak || 0) + 1) : 1);
         const targetTaskLongest = Math.max(task.longestStreak || 0, targetTaskStreak);
-        // Immediately recalculate independent task streak
-        const taskStreak = await (0, streakService_1.recalculateTaskStreaks)(prisma_1.default, id, userId, timezone, {
-            targetCurrentStreak: targetTaskStreak,
-            targetLongestStreak: targetTaskLongest,
-        });
-        // Immediately recalculate overall streak accurately based on local calendar dates and freezes
-        const overallStreak = await (0, streakService_1.recalculateUserStreaks)(prisma_1.default, userId, timezone, {
-            targetCurrentStreak: targetUserStreak,
-            targetLongestStreak: targetUserLongest,
-        });
-        // Award +5 points for habit completion (5 points per task)
+        // Recalculate task streak and overall streak concurrently, then award +5 points cleanly
+        const [taskStreak, overallStreak] = await Promise.all([
+            (0, streakService_1.recalculateTaskStreaks)(prisma_1.default, id, userId, timezone, {
+                targetCurrentStreak: targetTaskStreak,
+                targetLongestStreak: targetTaskLongest,
+            }),
+            (0, streakService_1.recalculateUserStreaks)(prisma_1.default, userId, timezone, {
+                targetCurrentStreak: targetUserStreak,
+                targetLongestStreak: targetUserLongest,
+            }),
+        ]);
         const pointsRes = await (0, pointsService_1.awardCompletionPoints)(prisma_1.default, userId, task.id, todayDateStr, task.scheduledDays || [0, 1, 2, 3, 4, 5, 6], timezone);
         const pointsAwarded = pointsRes.pointsAwarded;
         const newTotalPoints = pointsRes.newTotalPoints;
@@ -878,75 +871,73 @@ async function uncompleteTask(req, res) {
         }
         const timezone = task.user?.timezone || 'Asia/Kolkata';
         const todayDateStr = (0, timezoneService_1.getLocalDateString)(timezone);
-        // Delete today's completion record if it exists
-        const deleteResult = await prisma_1.default.taskCompletion.deleteMany({
-            where: {
-                taskId: id,
-                completionDate: todayDateStr
-            }
-        });
+        // Delete today's completion record and completion points concurrently
+        const [deleteResult] = await Promise.all([
+            prisma_1.default.taskCompletion.deleteMany({
+                where: {
+                    taskId: id,
+                    completionDate: todayDateStr
+                }
+            }),
+            prisma_1.default.pointLedger.deleteMany({
+                where: {
+                    userId,
+                    taskId: id,
+                    date: todayDateStr,
+                    reason: 'COMPLETION'
+                }
+            }),
+            task.recurrence === 'ONE_TIME'
+                ? prisma_1.default.task.update({ where: { id }, data: { isCompleted: false } })
+                : Promise.resolve(null),
+        ]);
         const wasCompletedToday = deleteResult.count > 0;
-        // Remove any completion points awarded for today
-        await prisma_1.default.pointLedger.deleteMany({
-            where: {
-                userId,
-                taskId: id,
-                date: todayDateStr,
-                reason: 'COMPLETION'
-            }
-        });
-        // Recompute total user points from ledger
-        const aggregate = await prisma_1.default.pointLedger.aggregate({
-            where: { userId },
-            _sum: { points: true }
-        });
+        // Recompute points, task streak, and remaining today completions concurrently
+        const [aggregate, calculatedTaskStreak, remainingTodayCompletions] = await Promise.all([
+            prisma_1.default.pointLedger.aggregate({
+                where: { userId },
+                _sum: { points: true }
+            }),
+            (0, streakService_1.recalculateTaskStreaks)(prisma_1.default, id, userId, timezone),
+            prisma_1.default.taskCompletion.count({
+                where: {
+                    userId,
+                    completionDate: todayDateStr,
+                    NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
+                }
+            }),
+        ]);
         const updatedTotalPoints = aggregate._sum.points || 0;
-        await prisma_1.default.user.update({
-            where: { id: userId },
-            data: { points: updatedTotalPoints }
-        });
-        // If one-time task, revert isCompleted to false
-        if (task.recurrence === 'ONE_TIME') {
-            await prisma_1.default.task.update({
-                where: { id },
-                data: { isCompleted: false }
-            });
-        }
-        // Immediately recalculate independent task streak
-        const calculatedTaskStreak = await (0, streakService_1.recalculateTaskStreaks)(prisma_1.default, id, userId, timezone);
         // Retain admin/base streak: if completed today, decrement by 1; otherwise retain
         const targetTaskStreak = wasCompletedToday
             ? Math.max(0, (task.currentStreak || 1) - 1)
             : (task.currentStreak || 0);
         const newCurrentStreak = Math.max(calculatedTaskStreak.currentStreak, targetTaskStreak);
         const effectiveLongest = Math.max(task.longestStreak || 0, calculatedTaskStreak.longestStreak, newCurrentStreak);
-        await prisma_1.default.task.update({
-            where: { id },
-            data: {
-                currentStreak: newCurrentStreak,
-                longestStreak: effectiveLongest,
-            }
-        });
         const taskStreak = {
             ...calculatedTaskStreak,
             currentStreak: newCurrentStreak,
             longestStreak: effectiveLongest,
         };
-        // Check if user has other completions today across any tasks
-        const remainingTodayCompletions = await prisma_1.default.taskCompletion.count({
-            where: {
-                userId,
-                completionDate: todayDateStr,
-                NOT: { studyNote: { startsWith: '[ADMIN_TASK_ONLY]' } }
-            }
-        });
         const targetUserStreak = remainingTodayCompletions > 0
             ? (task.user?.currentStreak || 0)
             : Math.max(0, (task.user?.currentStreak || 1) - 1);
-        // Recalculate overall streak
-        const overallStreak = await (0, streakService_1.recalculateUserStreaks)(prisma_1.default, userId, timezone, {
-            targetCurrentStreak: targetUserStreak,
-            targetLongestStreak: task.user?.longestStreak || 0,
+        const [, overallStreak] = await Promise.all([
+            prisma_1.default.task.update({
+                where: { id },
+                data: {
+                    currentStreak: newCurrentStreak,
+                    longestStreak: effectiveLongest,
+                }
+            }),
+            (0, streakService_1.recalculateUserStreaks)(prisma_1.default, userId, timezone, {
+                targetCurrentStreak: targetUserStreak,
+                targetLongestStreak: task.user?.longestStreak || 0,
+            }),
+        ]);
+        await prisma_1.default.user.update({
+            where: { id: userId },
+            data: { points: updatedTotalPoints }
         });
         // If Duolingo group umbrella task, uncomplete all committed courses
         if (task.groupId && (task.group?.specialPlatform === 'DUOLINGO' || (0, duolingoService_1.isDuolingoName)(task.title))) {

@@ -51,7 +51,7 @@ async function awardCompletionPoints(prisma, userId, taskId, completionDateStr, 
         return { pointsAwarded: 0, newTotalPoints: user?.points || 0 };
     }
     // Insert ledger entry and recompute user's total points atomically
-    await prisma.$transaction(async (tx) => {
+    const newTotalPoints = await prisma.$transaction(async (tx) => {
         // If a MISSED_SCHEDULED penalty was previously recorded for this date & task, remove it
         await tx.pointLedger.deleteMany({
             where: {
@@ -89,12 +89,9 @@ async function awardCompletionPoints(prisma, userId, taskId, completionDateStr, 
             where: { id: userId },
             data: { points: totalPoints }
         });
-    });
-    const updatedUser = await prisma.user.findUnique({
-        where: { id: userId },
-        select: { points: true }
-    });
-    return { pointsAwarded: 5, newTotalPoints: updatedUser?.points || 0 };
+        return totalPoints;
+    }, { timeout: 20000, maxWait: 10000 });
+    return { pointsAwarded: 5, newTotalPoints };
 }
 /**
  * Reconciles missed scheduled habits for a user and applies -5 points per missed scheduled instance.
@@ -206,7 +203,7 @@ async function reconcileMissedPointsForUser(prisma, userId, userTimezone) {
                 where: { id: userId },
                 data: { points: totalPoints }
             });
-        });
+        }, { timeout: 25000, maxWait: 10000 });
     }
     const updatedUser = await prisma.user.findUnique({
         where: { id: userId },

@@ -1,4 +1,4 @@
-import apiClient from './client';
+import apiClient, { keepalivePost } from './client';
 
 export interface GroupMemberItem {
   id: string;
@@ -512,10 +512,9 @@ export async function completeSpecialActivity(
   completedActivity: string;
   specialGroup: SpecialGroupMemberView;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/special-activities/${activityType}/complete`, {
+  return keepalivePost(`/groups/${groupId}/special-activities/${activityType}/complete`, {
     studyNote,
   });
-  return res.data;
 }
 
 export async function uncompleteSpecialActivity(
@@ -527,8 +526,7 @@ export async function uncompleteSpecialActivity(
   uncompletedActivity: string;
   specialGroup: SpecialGroupMemberView;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/special-activities/${activityType}/uncomplete`);
-  return res.data;
+  return keepalivePost(`/groups/${groupId}/special-activities/${activityType}/uncomplete`);
 }
 
 export async function updateGroupMemberCommitment(
@@ -621,9 +619,11 @@ export async function completeDuolingoCourse(
   message: string;
   course: DuolingoCourseItem;
   leaderboard?: DuolingoLeaderboardEntry[];
+  overallStreak?: { currentStreak: number; longestStreak: number } | null;
+  streak?: { currentStreak: number; longestStreak: number } | null;
+  totalPoints?: number | null;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/duolingo/courses/${courseId}/complete`, { studyNote });
-  return res.data;
+  return keepalivePost(`/groups/${groupId}/duolingo/courses/${courseId}/complete`, { studyNote });
 }
 
 export async function uncompleteDuolingoCourse(
@@ -633,9 +633,11 @@ export async function uncompleteDuolingoCourse(
   success: boolean;
   message: string;
   course: DuolingoCourseItem;
+  overallStreak?: { currentStreak: number; longestStreak: number } | null;
+  streak?: { currentStreak: number; longestStreak: number } | null;
+  totalPoints?: number | null;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/duolingo/courses/${courseId}/uncomplete`);
-  return res.data;
+  return keepalivePost(`/groups/${groupId}/duolingo/courses/${courseId}/uncomplete`);
 }
 
 export async function completeAllDuolingoCourses(
@@ -648,9 +650,11 @@ export async function completeAllDuolingoCourses(
   alreadyCompleted: number;
   totalCommitted: number;
   dashboardStreak: any;
+  overallStreak?: { currentStreak: number; longestStreak: number } | null;
+  streak?: { currentStreak: number; longestStreak: number } | null;
+  totalPoints?: number | null;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/duolingo/complete-all`, { studyNote });
-  return res.data;
+  return keepalivePost(`/groups/${groupId}/duolingo/complete-all`, { studyNote });
 }
 
 export async function uncompleteAllDuolingoCourses(
@@ -659,9 +663,11 @@ export async function uncompleteAllDuolingoCourses(
   success: boolean;
   message: string;
   dashboardStreak: any;
+  overallStreak?: { currentStreak: number; longestStreak: number } | null;
+  streak?: { currentStreak: number; longestStreak: number } | null;
+  totalPoints?: number | null;
 }> {
-  const res = await apiClient.post(`/groups/${groupId}/duolingo/uncomplete-all`);
-  return res.data;
+  return keepalivePost(`/groups/${groupId}/duolingo/uncomplete-all`);
 }
 
 export async function fetchDuolingoCourseLeaderboard(
