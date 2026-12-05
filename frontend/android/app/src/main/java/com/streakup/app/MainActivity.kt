@@ -18,4 +18,10 @@ class MainActivity : BridgeActivity() {
         // Schedule battery-friendly periodic background widget refresh
         StreakUpWidgetWorker.enqueuePeriodicWork(this)
     }
+
+    override fun onStop() {
+        super.onStop()
+        // Safely apply any pending launcher icon change after app moves to background
+        AppIconManager.applyPendingIconIfBackgrounded(this, forceApplyOnStop = true)
+    }
 }

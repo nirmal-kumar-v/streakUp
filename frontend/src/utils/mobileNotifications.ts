@@ -85,7 +85,7 @@ export async function syncDailyStreakReminderNotification(options: {
           channelId: CHANNEL_ID,
           schedule: {
             at: target,
-            allowWhileIdle: true,
+            allowWhileIdle: false,
           },
         },
       ],
@@ -145,3 +145,4 @@ export async function pushNewInAppNotificationsToMobile(
     console.warn('[MobileNotifications] Failed to push in-app notification:', err);
   }
 }
+
