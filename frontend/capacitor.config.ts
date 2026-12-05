@@ -5,8 +5,13 @@ const config: CapacitorConfig = {
   appName: 'StreakUp',
   webDir: 'dist',
   server: {
-    url: 'https://streak-up-henna.vercel.app',
+    url: 'https://streakup-karo.vercel.app',
     androidScheme: 'https',
+    allowNavigation: [
+      'streakup-karo.vercel.app',
+      'streak-up-henna.vercel.app',
+      '*.vercel.app'
+    ],
     clearCache: true
   }
 };

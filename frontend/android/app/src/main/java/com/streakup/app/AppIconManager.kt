@@ -53,3 +53,4 @@ object AppIconManager {
         }
     }
 }
+
